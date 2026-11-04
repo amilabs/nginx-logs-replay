@@ -138,7 +138,11 @@ entry (`dbg_clickhouse_time`, `dbg_clickhouse_num`, `dbg_clickhouse_getTxs_time`
 
 - object with `time` / `num` / `queries` → time, num, and time per query
   (`totalQueries` or the length of a `queries` array counts as `num` when `num`
-  is absent, so the raw Ethplorer profile is understood too);
+  is absent, so the raw Ethplorer profile is understood too); a `queries` list
+  of `{query, time}` entries is grouped by query shape (`clickhouse.connect`,
+  `clickhouse.count:addressOperations`, `clickhouse.from:blockTxs`, `other`)
+  and the first real query of each request is also reported as
+  `clickhouse.first`, the one that pays for the connection;
 - object with `usage` → usage and peak;
 - other object → recurse (`mongo.read`);
 - bare number → time.

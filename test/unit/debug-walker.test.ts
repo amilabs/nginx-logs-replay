@@ -5,6 +5,7 @@ import {
   metricCollisions,
   metricName,
   parseSchema,
+  queryShape,
   scaleTimeSamples,
   walkDebug,
 } from '../../src/lib/debug-walker.ts';
@@ -49,7 +50,17 @@ describe('walkDebug', () => {
     const raw = walkDebug({
       totalTime: 0.2,
       memUsage: { usage: 12.5, 'usage real': 14, peak: 20, 'peak real': 22 },
-      clickhouse: { dbConnected: true, totalQueries: 3, time: 0.1, queries: [{ time: 0.05 }, { time: 0.03 }, { time: 0.02 }, { time: 0 }] },
+      clickhouse: {
+        dbConnected: true,
+        totalQueries: 3,
+        time: 0.1,
+        queries: [
+          { query: 'connect', time: 0 },
+          { query: 'SELECT count() FROM bsc.addressOperations WHERE address = 1', time: 0.05 },
+          { query: 'SELECT * FROM bsc.addressOperations WHERE address = 1 ORDER BY ts LIMIT 10', time: 0.03 },
+          { query: 'SELECT uniqExact(address) FROM bsc.blockTxs', time: 0.02 },
+        ],
+      },
       mongo: { dbConnected: true, time: 0.01, queries: [{ time: 0.01 }] },
       redis: { read: { num: 2, time: 0.001, keys: ['a', 'b'] } },
     });
@@ -59,11 +70,21 @@ describe('walkDebug', () => {
       { path: 'memUsage', kind: 'peak', value: 20 },
       { path: 'clickhouse', kind: 'time', value: 0.1 },
       { path: 'clickhouse', kind: 'num', value: 3 },
+      { path: 'clickhouse.connect', kind: 'time', value: 0 },
+      { path: 'clickhouse.count:addressOperations', kind: 'time', value: 0.05 },
+      { path: 'clickhouse.first', kind: 'time', value: 0.05 },
+      { path: 'clickhouse.from:addressOperations', kind: 'time', value: 0.03 },
+      { path: 'clickhouse.count:blockTxs', kind: 'time', value: 0.02 },
       { path: 'mongo', kind: 'time', value: 0.01 },
       { path: 'mongo', kind: 'num', value: 1 },
+      { path: 'mongo.other', kind: 'time', value: 0.01 },
+      { path: 'mongo.first', kind: 'time', value: 0.01 },
       { path: 'redis.read', kind: 'time', value: 0.001 },
       { path: 'redis.read', kind: 'num', value: 2 },
     ]);
+    expect(queryShape('  select COUNT(*) from ops')).toBe('count:ops');
+    expect(queryShape('SELECT 1')).toBe('other');
+    expect(metricName('clickhouse.count:addressOperations', 'time')).toBe('dbg_clickhouse_count_addressOperations_time');
     expect(walkDebug({ php: 0.2, clickhouse: 0.1 })).toEqual([
       { path: 'php', kind: 'time', value: 0.2 },
       { path: 'clickhouse', kind: 'time', value: 0.1 },
@@ -120,6 +141,8 @@ describe('walkDebug', () => {
     ]);
     // Only the known state fields become counters: ids and free text never do.
     expect(walkDebug({ requestID: 'abc', status: 'ok', readFrom: 'a value with spaces', keys: ['x'] })).toEqual([{ path: 'status.ok', kind: 'count', value: 1 }]);
+    // Build metadata is not a measurement.
+    expect(walkDebug({ build: { timestamp: 1793713551360, version: '11837' }, php: 0.2 })).toEqual([{ path: 'php', kind: 'time', value: 0.2 }]);
   });
 
   it('names and declares the new kinds', () => {

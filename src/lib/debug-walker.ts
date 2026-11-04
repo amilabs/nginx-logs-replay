@@ -30,6 +30,9 @@ const STATE_FIELDS: readonly string[] = ['readFrom', 'status', 'state', 'source'
 /** Arrays listing commands or queries: covered by `num`, never counted on their own. */
 const LIST_FIELDS: readonly string[] = ['keys', 'queries'];
 
+/** Metadata, not measurements: the build stamp (`build.timestamp`) would otherwise become a "time". */
+const IGNORED_FIELDS: readonly string[] = ['build', 'timestamp', 'version', 'requestID', 'requestId'];
+
 const MAX_STATE_VALUE = 32;
 
 export interface Sample {
@@ -80,10 +83,45 @@ export function schemaKey(path: string, kind: Kind): string {
   return `${path}#${kind}`;
 }
 
+const MAX_SHAPE = 48;
+
+/**
+ * Short label for a profiled SQL query so that queries of the same shape share
+ * a metric: `connect`, `count:<table>`, `from:<table>` or `other`.
+ */
+export function queryShape(query: string): string {
+  const q = query.trim();
+  if (q === 'connect') return 'connect';
+  const from = /\bFROM\s+([A-Za-z0-9_.]+)/i.exec(q);
+  const table = from?.[1]?.split('.').pop() ?? '';
+  const count = /^\s*SELECT\s+count\s*\(/i.test(q) || /^\s*SELECT\s+uniq/i.test(q);
+  const shape = table ? `${count ? 'count' : 'from'}:${table}` : 'other';
+  return shape.length > MAX_SHAPE ? shape.slice(0, MAX_SHAPE) : shape;
+}
+
+/**
+ * `queries` as a map (`{getTxs: 50}`) gives one time per name. The raw
+ * Ethplorer profile is a list (`[{query: 'SELECT …', time: 0.05}]`): its
+ * entries are grouped by shape, and the first real query of the request is
+ * also reported as `<path>.first` (it carries the connection setup).
+ */
 function walkQueries(queries: unknown, prefix: string, out: Sample[]): void {
-  if (!isDict(queries)) return;
-  for (const [name, value] of Object.entries(queries)) {
-    if (isNumber(value)) out.push({ path: join(prefix, name), kind: 'time', value });
+  if (isDict(queries)) {
+    for (const [name, value] of Object.entries(queries)) {
+      if (isNumber(value)) out.push({ path: join(prefix, name), kind: 'time', value });
+    }
+    return;
+  }
+  if (!Array.isArray(queries)) return;
+  let first = true;
+  for (const entry of queries) {
+    if (!isDict(entry) || !isNumber(entry.time)) continue;
+    const shape = typeof entry.query === 'string' ? queryShape(entry.query) : 'other';
+    out.push({ path: join(prefix, shape), kind: 'time', value: entry.time });
+    if (first && shape !== 'connect') {
+      out.push({ path: join(prefix, 'first'), kind: 'time', value: entry.time });
+      first = false;
+    }
   }
 }
 
@@ -120,6 +158,7 @@ function walkEntryList(list: readonly unknown[], path: string, out: Sample[]): v
 function walkInto(obj: Dict, prefix: string, out: Sample[], depth: number): void {
   if (depth > MAX_DEPTH) return;
   for (const [field, value] of Object.entries(obj)) {
+    if (IGNORED_FIELDS.includes(field)) continue;
     const path = join(prefix, field);
     if (isNumber(value)) {
       out.push({ path, kind: 'time', value });
