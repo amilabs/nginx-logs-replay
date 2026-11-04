@@ -81,6 +81,7 @@ k6 run -o experimental-prometheus-rw --tag testid=eth3-$(date +%s) -e PREFIX=...
 | `DEBUG_TIME_UNIT` | `ms` | unit of `time` values in the debug block: `ms`, `s` or `us` (reported in ms) |
 | `DEBUG_SCHEMA` | `./debug-schema.json` | schema from `discover.ts`; missing file = no component metrics; `none` disables |
 | `DISCOVER_N` | `5` | discover: how many requests to probe |
+| `DEBUG_DUMP` | | discover: write the raw debug block of every probe to this file (the SQL text of each query, for digging into a slow shape); the Jenkins job archives it as `debug-dump.json` |
 | `TOP` | `15` | endpoints shown in the summary |
 | `SUMMARY_JSON` | `./summary.json` | machine-readable summary |
 | `SUMMARY_HTML` | `./summary.html` | HTML report (inline CSS/SVG, no JS); empty disables |

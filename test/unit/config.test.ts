@@ -62,6 +62,7 @@ describe('parseConfig', () => {
       DEBUG_FIELD: 'data.debug',
       DEBUG_TIME_UNIT: 's',
       DEBUG_SCHEMA: './schema.json',
+      DEBUG_DUMP: './dump.json',
       TOP: '3',
       SUMMARY_JSON: 'out.json',
       NO_COLOR: '1',
@@ -91,6 +92,8 @@ describe('parseConfig', () => {
     expect(cfg.debugField).toBe('data.debug');
     expect(cfg.debugTimeFactor).toBe(1000);
     expect(cfg.debugSchema).toBe('./schema.json');
+    expect(cfg.debugDump).toBe('./dump.json');
+    expect(parseConfig({ PREFIX: 'http://h' }).debugDump).toBe('');
     expect(cfg.top).toBe(3);
     expect(cfg.summaryJson).toBe('out.json');
     expect(cfg.colors).toBe(false);

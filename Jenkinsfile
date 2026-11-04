@@ -85,7 +85,7 @@ pipeline {
                 sh '''
                     docker run --rm --network=host -v "$WORK:/work" "$IMAGE" \
                         -e PREFIX="$PREFIX" -e QUERY_PARAMS="$QUERY_PARAMS" -e SKIP_STATUSES="$SKIP_STATUSES" \
-                        -e CACHE_BUSTER=cb -e DEBUG_TIME_UNIT=s -e DISCOVER_N=20 -e NO_COLOR=1 $EXTRA_ENV /app/src/discover.ts
+                        -e CACHE_BUSTER=cb -e DEBUG_TIME_UNIT=s -e DISCOVER_N=20 -e DEBUG_DUMP=/work/debug-dump.json -e NO_COLOR=1 $EXTRA_ENV /app/src/discover.ts
                 '''
             }
         }
@@ -126,7 +126,7 @@ pipeline {
                     printf '%s' '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px"><h2>No time series for this run</h2><p>k6 only exports the dashboard (rps, latency, VUs, component metrics over time) when the run lasts longer than 3 seconds. This run was shorter: use a bigger log, a lower RATIO or a longer DURATION. The aggregated report is in <a href="summary.html">summary.html</a>.</p></body></html>' > "$WORK/k6-dashboard.html"
                 fi
             '''
-            archiveArtifacts artifacts: 'work/summary.json, work/summary.html, work/k6-dashboard.html, work/debug-schema.json', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'work/summary.json, work/summary.html, work/k6-dashboard.html, work/debug-schema.json, work/debug-dump.json', allowEmptyArchive: true
             script {
                 if (fileExists('work/summary.html')) {
                     publishHTML([

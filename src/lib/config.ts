@@ -40,6 +40,8 @@ export interface Config {
   /** Factor that converts debug `time` values to milliseconds (1 for ms, 1000 for s). */
   readonly debugTimeFactor: number;
   readonly debugSchema: string;
+  /** discover: file that receives the raw debug block of every probe (empty = off). */
+  readonly debugDump: string;
   readonly discoverN: number;
   readonly top: number;
   readonly summaryJson: string;
@@ -250,6 +252,7 @@ export function parseConfig(env: Env): Config {
     debugField,
     debugTimeFactor,
     debugSchema: path(env.DEBUG_SCHEMA, DEFAULTS.debugSchema),
+    debugDump: env.DEBUG_DUMP && env.DEBUG_DUMP.trim() ? resolvePath(env.DEBUG_DUMP.trim(), pwd) : '',
     discoverN,
     top,
     summaryJson: path(env.SUMMARY_JSON, DEFAULTS.summaryJson),

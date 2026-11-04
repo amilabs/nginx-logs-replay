@@ -26,6 +26,8 @@ interface Probe {
   readonly status: number;
   readonly durationMs: number;
   readonly samples: readonly Sample[];
+  /** Raw debug block of the response, kept for DEBUG_DUMP (the SQL of every query lives here). */
+  readonly debug: unknown;
 }
 
 interface Discovery {
@@ -46,6 +48,7 @@ export function setup(): Discovery {
       status: res.status,
       durationMs: res.timings.duration,
       samples: scaleTimeSamples(walkDebug(debug), config.debugTimeFactor),
+      debug: config.debugDump ? (debug ?? null) : null,
     });
   }
   const avgDurationMs = probes.length > 0 ? probes.reduce((sum, p) => sum + p.durationMs, 0) / probes.length : 0;
@@ -94,8 +97,16 @@ export function handleSummary(data: SummaryData): Record<string, string> {
     c.green(`schema with ${schema.entries.length} metrics written to ${config.debugSchema} (probe avg ${fmtMs(schema.probeAvgMs)}, used to size VUs)`),
     '',
   );
-  return {
+  const files: Record<string, string> = {
     stdout: `${lines.join('\n')}\n`,
     [config.debugSchema]: `${JSON.stringify({ field: schema.field, entries: schema.entries, probe: { avgDurationMs: schema.probeAvgMs ?? 0 } }, null, 2)}\n`,
   };
+  if (config.debugDump) {
+    // One record per probe with the untouched debug block: the place to read the SQL text of slow queries.
+    const dump = probes.map((p) => ({ path: p.path, status: p.status, durationMs: p.durationMs, debug: p.debug }));
+    files[config.debugDump] = `${JSON.stringify({ prefix: config.prefix, field: config.debugField, probes: dump }, null, 2)}\n`;
+    lines.push(c.green(`raw debug of ${probes.length} probes written to ${config.debugDump}`), '');
+    files.stdout = `${lines.join('\n')}\n`;
+  }
+  return files;
 }
