@@ -5,7 +5,7 @@
 
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
-import { scaleTimeSamples, schemaKey, walkDebug, type DebugSchema } from '../lib/debug-walker.ts';
+import { COUNTER_KINDS, scaleTimeSamples, schemaKey, walkDebug, type DebugSchema } from '../lib/debug-walker.ts';
 
 export const replayLag = new Trend('replay_lag_ms', true);
 export const statusMismatch = new Counter('replay_status_mismatch');
@@ -24,7 +24,7 @@ export function declareDebugMetrics(schema: DebugSchema | null, timeFactor = 1):
   if (!schema) return null;
   const byKey = new Map<string, Trend | Counter>();
   for (const entry of schema.entries) {
-    const metric = entry.kind === 'num' ? new Counter(entry.metric) : new Trend(entry.metric, entry.kind === 'time');
+    const metric = COUNTER_KINDS.includes(entry.kind) ? new Counter(entry.metric) : new Trend(entry.metric, entry.kind === 'time');
     byKey.set(schemaKey(entry.path, entry.kind), metric);
   }
   return { schema, byKey, missing: new Counter('debug_missing'), unknown: new Counter('debug_unknown_paths'), timeFactor };

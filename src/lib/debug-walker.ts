@@ -7,10 +7,30 @@
  *  - object with usage            -> usage, peak
  *  - other object                 -> recurse with dotted prefix
  *  - number                       -> time
+ * Cache profiles (the Ethplorer dragonfly block) add:
+ *  - `hits` / `misses` next to time/num -> hits, misses (per-request totals)
+ *  - array of entries (`local`, `mongoFallback`) -> count = its length, plus
+ *    count of the array fields inside its entries (`mongoFallback.requested`)
+ *  - boolean (`configured`, `down`)      -> count 1/0
+ *  - state string in STATE_FIELDS (`readFrom: "master"`) -> count 1 on
+ *    `<path>.<value>`, so the summary shows how many requests hit each state
  * Pure: no k6 imports.
  */
 
-export type Kind = 'time' | 'num' | 'usage' | 'peak';
+export type Kind = 'time' | 'num' | 'usage' | 'peak' | 'hits' | 'misses' | 'count';
+
+export const KINDS: readonly Kind[] = ['time', 'num', 'usage', 'peak', 'hits', 'misses', 'count'];
+
+/** Kinds recorded as k6 Counters (summed over the run); the rest are Trends. */
+export const COUNTER_KINDS: readonly Kind[] = ['num', 'hits', 'misses', 'count'];
+
+/** String fields whose value is a state worth counting (`readFrom: master|slave|none|down`). */
+const STATE_FIELDS: readonly string[] = ['readFrom', 'status', 'state', 'source'];
+
+/** Arrays listing commands or queries: covered by `num`, never counted on their own. */
+const LIST_FIELDS: readonly string[] = ['keys', 'queries'];
+
+const MAX_STATE_VALUE = 32;
 
 export interface Sample {
   readonly path: string;
@@ -75,6 +95,28 @@ function queryCount(value: Dict): number | undefined {
   return undefined;
 }
 
+function isStateValue(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_STATE_VALUE && /^[a-zA-Z0-9_.:-]+$/.test(value);
+}
+
+/** Arrays of entries (strings or objects) are counted; numeric arrays are data, not a profile. */
+function isEntryList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string' || isDict(item));
+}
+
+/** `local: [...]` -> count of entries; `mongoFallback: [{requested: [...]}]` -> also count per inner array field. */
+function walkEntryList(list: readonly unknown[], path: string, out: Sample[]): void {
+  out.push({ path, kind: 'count', value: list.length });
+  const inner = new Map<string, number>();
+  for (const item of list) {
+    if (!isDict(item)) continue;
+    for (const [field, value] of Object.entries(item)) {
+      if (Array.isArray(value)) inner.set(field, (inner.get(field) ?? 0) + value.length);
+    }
+  }
+  for (const [field, total] of inner) out.push({ path: join(path, field), kind: 'count', value: total });
+}
+
 function walkInto(obj: Dict, prefix: string, out: Sample[], depth: number): void {
   if (depth > MAX_DEPTH) return;
   for (const [field, value] of Object.entries(obj)) {
@@ -83,12 +125,26 @@ function walkInto(obj: Dict, prefix: string, out: Sample[], depth: number): void
       out.push({ path, kind: 'time', value });
       continue;
     }
+    if (typeof value === 'boolean') {
+      out.push({ path, kind: 'count', value: value ? 1 : 0 });
+      continue;
+    }
+    if (STATE_FIELDS.includes(field) && isStateValue(value)) {
+      out.push({ path: join(path, value), kind: 'count', value: 1 });
+      continue;
+    }
+    if (isEntryList(value) && !LIST_FIELDS.includes(field)) {
+      walkEntryList(value, path, out);
+      continue;
+    }
     if (!isDict(value)) continue;
     const hasTiming = 'time' in value || 'num' in value || 'totalQueries' in value || 'queries' in value;
     if (hasTiming) {
       if (isNumber(value.time)) out.push({ path, kind: 'time', value: value.time });
       const num = queryCount(value);
       if (num !== undefined) out.push({ path, kind: 'num', value: num });
+      if (isNumber(value.hits)) out.push({ path, kind: 'hits', value: value.hits });
+      if (isNumber(value.misses)) out.push({ path, kind: 'misses', value: value.misses });
       walkQueries(value.queries, path, out);
       continue;
     }
@@ -140,7 +196,7 @@ export function parseSchema(value: unknown): DebugSchema | null {
   const entries: SchemaEntry[] = [];
   for (const raw of value.entries) {
     if (!isDict(raw) || typeof raw.path !== 'string' || typeof raw.kind !== 'string') return null;
-    if (!['time', 'num', 'usage', 'peak'].includes(raw.kind)) return null;
+    if (!(KINDS as readonly string[]).includes(raw.kind)) return null;
     const kind = raw.kind as Kind;
     entries.push({ path: raw.path, kind, metric: metricName(raw.path, kind) });
   }

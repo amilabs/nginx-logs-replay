@@ -15,6 +15,15 @@ function debugBlock(latencyMs) {
     mongo: { read: { time: jitter(latencyMs * 0.2), num: 2 } },
     clickhouse: { time: clickhouse, num: 1, queries: { getTxs: clickhouse } },
     redis: { read: { time: jitter(0.5), num: 3 } },
+    // Ethplorer dragonfly tokeni-* cache profile: state fields, hits/misses, entry lists.
+    dragonflyTokeni: {
+      configured: true,
+      down: false,
+      readFrom: 'master',
+      read: { num: 1, time: jitter(0.3), hits: 2, misses: 1, keys: ['mget 3 keys => 2 hits, 1 miss'] },
+      local: ['tokeni-0xa'],
+      mongoFallback: [{ requested: ['0xb'], foundInMongo: ['0xb'], missingInMongo: [] }],
+    },
     memory: { usage: 1024, peak: 2048 },
   };
 }

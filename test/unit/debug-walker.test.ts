@@ -75,6 +75,66 @@ describe('walkDebug', () => {
     expect(walkDebug('x')).toEqual([]);
     expect(walkDebug([1])).toEqual([]);
   });
+
+  it('understands the dragonfly cache profile: hits/misses, states, entry lists', () => {
+    const samples = walkDebug({
+      redis: { read: { num: 7, time: 0.001, keys: ['get a => hit'] }, write: { num: 1, time: 0.0004, keys: ['set b'] } },
+      dragonflyTokeni: {
+        configured: true,
+        down: false,
+        readFrom: 'master',
+        read: { num: 2, time: 0.003, hits: 3, misses: 1, keys: ['mget 4 keys => 3 hits, 1 miss'] },
+        local: ['tokeni-0xa', 'tokeni-0xb'],
+        mongoFallback: [{ requested: ['0xc', '0xd'], foundInMongo: ['0xc'], missingInMongo: ['0xd'] }],
+      },
+    });
+    expect(samples).toEqual([
+      { path: 'redis.read', kind: 'time', value: 0.001 },
+      { path: 'redis.read', kind: 'num', value: 7 },
+      { path: 'redis.write', kind: 'time', value: 0.0004 },
+      { path: 'redis.write', kind: 'num', value: 1 },
+      { path: 'dragonflyTokeni.configured', kind: 'count', value: 1 },
+      { path: 'dragonflyTokeni.down', kind: 'count', value: 0 },
+      { path: 'dragonflyTokeni.readFrom.master', kind: 'count', value: 1 },
+      { path: 'dragonflyTokeni.read', kind: 'time', value: 0.003 },
+      { path: 'dragonflyTokeni.read', kind: 'num', value: 2 },
+      { path: 'dragonflyTokeni.read', kind: 'hits', value: 3 },
+      { path: 'dragonflyTokeni.read', kind: 'misses', value: 1 },
+      { path: 'dragonflyTokeni.local', kind: 'count', value: 2 },
+      { path: 'dragonflyTokeni.mongoFallback', kind: 'count', value: 1 },
+      { path: 'dragonflyTokeni.mongoFallback.requested', kind: 'count', value: 2 },
+      { path: 'dragonflyTokeni.mongoFallback.foundInMongo', kind: 'count', value: 1 },
+      { path: 'dragonflyTokeni.mongoFallback.missingInMongo', kind: 'count', value: 1 },
+    ]);
+    // Empty lists still count (0), a dragonfly that is not configured reports its state as `none`.
+    expect(walkDebug({ dragonflyTokeni: { configured: false, down: false, readFrom: 'none', read: { num: 0, time: 0, hits: 0, misses: 0, keys: [] }, local: [], mongoFallback: [] } })).toEqual([
+      { path: 'dragonflyTokeni.configured', kind: 'count', value: 0 },
+      { path: 'dragonflyTokeni.down', kind: 'count', value: 0 },
+      { path: 'dragonflyTokeni.readFrom.none', kind: 'count', value: 1 },
+      { path: 'dragonflyTokeni.read', kind: 'time', value: 0 },
+      { path: 'dragonflyTokeni.read', kind: 'num', value: 0 },
+      { path: 'dragonflyTokeni.read', kind: 'hits', value: 0 },
+      { path: 'dragonflyTokeni.read', kind: 'misses', value: 0 },
+      { path: 'dragonflyTokeni.local', kind: 'count', value: 0 },
+      { path: 'dragonflyTokeni.mongoFallback', kind: 'count', value: 0 },
+    ]);
+    // Only the known state fields become counters: ids and free text never do.
+    expect(walkDebug({ requestID: 'abc', status: 'ok', readFrom: 'a value with spaces', keys: ['x'] })).toEqual([{ path: 'status.ok', kind: 'count', value: 1 }]);
+  });
+
+  it('names and declares the new kinds', () => {
+    expect(metricName('dragonflyTokeni.read', 'hits')).toBe('dbg_dragonflyTokeni_read_hits');
+    expect(metricName('dragonflyTokeni.readFrom.master', 'count')).toBe('dbg_dragonflyTokeni_readFrom_master_count');
+    const schema = discoverSchema('debug', [walkDebug({ dragonflyTokeni: { read: { num: 1, time: 0, hits: 1, misses: 0 }, local: [] } })]);
+    expect(schema.entries.map((e) => `${e.path}#${e.kind}`)).toEqual([
+      'dragonflyTokeni.local#count',
+      'dragonflyTokeni.read#hits',
+      'dragonflyTokeni.read#misses',
+      'dragonflyTokeni.read#num',
+      'dragonflyTokeni.read#time',
+    ]);
+    expect(parseSchema(JSON.parse(JSON.stringify(schema)))).toEqual(schema);
+  });
 });
 
 describe('scaleTimeSamples', () => {

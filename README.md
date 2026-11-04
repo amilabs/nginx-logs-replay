@@ -143,6 +143,21 @@ entry (`dbg_clickhouse_time`, `dbg_clickhouse_num`, `dbg_clickhouse_getTxs_time`
 - other object → recurse (`mongo.read`);
 - bare number → time.
 
+Cache profiles add a few more rules (the Ethplorer `dragonflyTokeni` block:
+`{ "configured": true, "down": false, "readFrom": "master",
+"read": { "num": 2, "time": 0.003, "hits": 3, "misses": 1, "keys": [...] },
+"local": ["tokeni-0x…"], "mongoFallback": [{ "requested": [...], "foundInMongo": [...] }] }`):
+
+- `hits` / `misses` next to `time`/`num` → hits and misses, summed over the run,
+  shown with the hit rate (`dbg_dragonflyTokeni_read_hits`, `…_misses`);
+- an array of entries (`local`, `mongoFallback`) → count = its length, plus a
+  count per array field inside the entries (`mongoFallback.requested`); `keys`
+  and `queries` arrays are never counted on their own;
+- a boolean → count 1/0 (`down` = requests that saw dragonfly down);
+- a state string in `readFrom` / `status` / `state` / `source` → count 1 on
+  `<path>.<value>` (`dragonflyTokeni.readFrom.master`), so the table shows how
+  many requests ran in each state.
+
 Paths that appear at runtime but are not in the schema are counted in
 `debug_unknown_paths` and logged once; re-run `discover.ts` when the backend
 changes. Responses without a debug block count in `debug_missing`.

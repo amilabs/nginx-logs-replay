@@ -5,7 +5,7 @@
 
 import { analyzeCapacity, capacityNote, type LoadRow } from './capacity.ts';
 import type { Config } from './config.ts';
-import type { DebugSchema } from './debug-walker.ts';
+import type { DebugSchema, SchemaEntry } from './debug-walker.ts';
 import { fmtBytes, fmtDuration, fmtMs, fmtNum, fmtPct, palette, table } from './format.ts';
 import type { PoolStats } from './request-pool.ts';
 import type { VuAllocation } from './schedule.ts';
@@ -116,8 +116,20 @@ export interface ComponentRow {
   readonly path: string;
   readonly time: Percentiles | null;
   readonly num: number | null;
+  /** Cache profiles: keys found / not found over the run (dragonfly tokeni block). */
+  readonly hits: number | null;
+  readonly misses: number | null;
+  /** Entry counts over the run: `local` served keys, `mongoFallback` rebuilds, `readFrom.<state>` requests. */
+  readonly count: number | null;
   readonly usage: number | null;
   readonly peak: number | null;
+}
+
+/** Share of cache reads served from the cache, or null without hit/miss data. */
+export function hitRate(row: ComponentRow): number | null {
+  if (row.hits === null && row.misses === null) return null;
+  const total = (row.hits ?? 0) + (row.misses ?? 0);
+  return total > 0 ? (row.hits ?? 0) / total : null;
 }
 
 export interface EndpointRow {
@@ -271,23 +283,37 @@ function buildHttp(data: K6SummaryData, header: HeaderSection): HttpSection {
 function buildComponents(data: K6SummaryData, schema: DebugSchema | null): ComponentRow[] {
   if (!schema) return [];
   const rows = new Map<string, ComponentRow>();
-  const empty = (path: string): ComponentRow => ({ path, time: null, num: null, usage: null, peak: null });
+  const empty = (path: string): ComponentRow => ({ path, time: null, num: null, hits: null, misses: null, count: null, usage: null, peak: null });
   for (const entry of schema.entries) {
     const metric = data.metrics[entry.metric];
     if (!metric) continue;
     const row = rows.get(entry.path) ?? empty(entry.path);
-    const patch: Partial<ComponentRow> =
-      entry.kind === 'time'
-        ? { time: percentiles(data, entry.metric) }
-        : entry.kind === 'num'
-          ? { num: metric.values.count ?? null }
-          : entry.kind === 'usage'
-            ? { usage: metric.values.avg ?? null }
-            : { peak: metric.values.max ?? null };
-    rows.set(entry.path, { ...row, ...patch });
+    rows.set(entry.path, { ...row, ...componentPatch(data, entry.kind, entry.metric, metric) });
   }
   const p95 = (r: ComponentRow): number => r.time?.p95 ?? 0;
-  return [...rows.values()].sort((a, b) => p95(b) - p95(a) || num(b.num) - num(a.num) || a.path.localeCompare(b.path));
+  return [...rows.values()].sort(
+    (a, b) => p95(b) - p95(a) || num(b.num) - num(a.num) || num(b.count) - num(a.count) || a.path.localeCompare(b.path),
+  );
+}
+
+function componentPatch(data: K6SummaryData, kind: SchemaEntry['kind'], name: string, metric: K6Metric): Partial<ComponentRow> {
+  const count = metric.values.count ?? null;
+  switch (kind) {
+    case 'time':
+      return { time: percentiles(data, name) };
+    case 'num':
+      return { num: count };
+    case 'hits':
+      return { hits: count };
+    case 'misses':
+      return { misses: count };
+    case 'count':
+      return { count };
+    case 'usage':
+      return { usage: metric.values.avg ?? null };
+    default:
+      return { peak: metric.values.max ?? null };
+  }
 }
 
 function buildEndpoints(data: K6SummaryData, testDurationMs: number): EndpointRow[] {
@@ -374,6 +400,11 @@ function pctCells(p: Percentiles | null): string[] {
 }
 
 const PCT_HEADERS = ['min', 'avg', 'p50', 'p90', 'p95', 'p99', 'max'];
+
+function hitRateCell(row: ComponentRow): string {
+  const rate = hitRate(row);
+  return rate === null ? '-' : fmtPct(rate);
+}
 
 function renderHeader(h: HeaderSection, colors: boolean): string {
   const c = palette(colors);
@@ -473,14 +504,26 @@ function renderComponents(rows: readonly ComponentRow[], debug: DebugSection, co
   const c = palette(colors);
   if (!debug.enabled) return `${c.bold('COMPONENTS')}\n${c.dim('no debug schema: run discover.ts first to get per-component metrics')}`;
   if (rows.length === 0) return `${c.bold('COMPONENTS')}\n${c.dim('no debug samples recorded')}`;
+  const cache = rows.some((r) => r.hits !== null || r.misses !== null);
+  const counts = rows.some((r) => r.count !== null);
+  const headers = ['component', ...PCT_HEADERS, 'num', ...(cache ? ['hits', 'misses', 'hit%'] : []), ...(counts ? ['count'] : []), 'mem avg', 'mem peak'];
   const body = table(
-    ['component', ...PCT_HEADERS, 'num', 'mem avg', 'mem peak'],
-    rows.map((r) => [r.path, ...pctCells(r.time), fmtNum(r.num), fmtNum(r.usage), fmtNum(r.peak)]),
+    headers,
+    rows.map((r) => [
+      r.path,
+      ...pctCells(r.time),
+      fmtNum(r.num),
+      ...(cache ? [fmtNum(r.hits), fmtNum(r.misses), hitRateCell(r)] : []),
+      ...(counts ? [fmtNum(r.count)] : []),
+      fmtNum(r.usage),
+      fmtNum(r.peak),
+    ]),
   );
   const notes: string[] = [];
   if (debug.missing > 0) notes.push(c.yellow(`${debug.missing} responses without a debug block`));
   if (debug.unknownPaths > 0) notes.push(c.yellow(`${debug.unknownPaths} samples on paths missing from the schema (re-run discover.ts)`));
-  return [`${c.bold('COMPONENTS')} ${c.dim('(sorted by p95, time from the debug block)')}`, body, ...notes].join('\n');
+  const legend = cache || counts ? c.dim('(sorted by p95, time from the debug block; hits/misses = cache keys, count = entries or requests per state)') : c.dim('(sorted by p95, time from the debug block)');
+  return [`${c.bold('COMPONENTS')} ${legend}`, body, ...notes].join('\n');
 }
 
 function renderEndpoints(rows: readonly EndpointRow[], top: number, colors: boolean): string {

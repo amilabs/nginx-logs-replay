@@ -5,7 +5,7 @@
 
 import { fmtBytes, fmtDuration, fmtMs, fmtNum, fmtPct } from './format.ts';
 import { barChart, escapeHtml, type BarRow } from './html-charts.ts';
-import { capacityWarning, type CapacitySection, type ComponentRow, type EndpointRow, type HeaderSection, type HttpSection, type Percentiles, type Report } from './summary.ts';
+import { capacityWarning, hitRate, type CapacitySection, type ComponentRow, type EndpointRow, type HeaderSection, type HttpSection, type Percentiles, type Report } from './summary.ts';
 
 export interface HtmlReportOptions {
   readonly title?: string;
@@ -186,19 +186,26 @@ function renderComponents(report: Report): string {
     overlay: r.time.avg,
     text: `p95 ${fmtMs(r.time.p95)} · avg ${fmtMs(r.time.avg)}`,
   }));
+  const cache = report.components.some((r) => r.hits !== null || r.misses !== null);
+  const counts = report.components.some((r) => r.count !== null);
+  const hitCell = (r: ComponentRow): string => {
+    const rate = hitRate(r);
+    return rate === null ? '<td>-</td>' : `<td class="${rate < 0.5 ? 'warn' : ''}">${fmtPct(rate)}</td>`;
+  };
   const table = report.components
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.path)}</td>${pctCells(r.time)}<td>${fmtNum(r.num)}</td><td>${fmtNum(r.usage)}</td><td>${fmtNum(r.peak)}</td></tr>`,
+        `<tr><td>${escapeHtml(r.path)}</td>${pctCells(r.time)}<td>${fmtNum(r.num)}</td>${cache ? `<td>${fmtNum(r.hits)}</td><td>${fmtNum(r.misses)}</td>${hitCell(r)}` : ''}${counts ? `<td>${fmtNum(r.count)}</td>` : ''}<td>${fmtNum(r.usage)}</td><td>${fmtNum(r.peak)}</td></tr>`,
     )
     .join('\n');
   const notes: string[] = [];
   if (d.missing > 0) notes.push(`<div class="note">${d.missing} responses without a debug block.</div>`);
   if (d.unknownPaths > 0) notes.push(`<div class="note">${d.unknownPaths} samples on paths missing from the schema — re-run <code>discover.ts</code>.</div>`);
-  return `<h2>Components <small>(time from the debug block, sorted by p95)</small></h2>
+  const legend = cache || counts ? ' hits/misses = cache keys found/not found over the run, count = entries (local keys, mongo fallbacks) or requests per state (readFrom.master)' : '';
+  return `<h2>Components <small>(time from the debug block, sorted by p95;${legend || ' num = calls'})</small></h2>
 <div class="legend"><i style="background:#60a5fa"></i>p95 <i style="background:#1d4ed8"></i>avg</div>
 ${barChart(bars)}
-<table><thead><tr><th>component</th>${pctHeaderCells()}<th>num</th><th>mem avg</th><th>mem peak</th></tr></thead><tbody>
+<table><thead><tr><th>component</th>${pctHeaderCells()}<th>num</th>${cache ? '<th>hits</th><th>misses</th><th>hit%</th>' : ''}${counts ? '<th>count</th>' : ''}<th>mem avg</th><th>mem peak</th></tr></thead><tbody>
 ${table}
 </tbody></table>
 ${notes.join('\n')}`;

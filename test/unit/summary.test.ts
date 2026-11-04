@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../../src/lib/config.ts';
 import { discoverSchema, walkDebug } from '../../src/lib/debug-walker.ts';
-import { buildReport, capacityWarning, renderReport, type K6SummaryData } from '../../src/lib/summary.ts';
+import { buildReport, capacityWarning, hitRate, renderReport, type K6SummaryData } from '../../src/lib/summary.ts';
 
 export const trend = (avg: number, p95: number, p99: number, max: number, med = avg) => ({
   type: 'trend' as const,
@@ -227,5 +227,60 @@ describe('renderReport', () => {
     const text = renderReport(buildReport(data, { ...ctx, schema: null }), 15, true);
     expect(text).toContain('run discover.ts first');
     expect(text).toContain('[1m');
+  });
+});
+
+describe('cache profile components (dragonfly)', () => {
+  const cacheSchema = discoverSchema('debug', [
+    walkDebug({
+      clickhouse: { time: 1, num: 1 },
+      dragonflyTokeni: { configured: true, down: false, readFrom: 'master', read: { num: 1, time: 1, hits: 1, misses: 0 }, local: [], mongoFallback: [] },
+    }),
+  ]);
+  const cacheData: K6SummaryData = {
+    state: { testRunDurationMs: 12_000 },
+    metrics: {
+      http_reqs: counter(120, 10),
+      http_req_duration: trend(50, 120, 300, 900, 40),
+      http_req_waiting: trend(45, 110, 280, 880, 36),
+      http_req_failed: rateMetric(0),
+      dbg_clickhouse_time: trend(30, 90, 200, 700),
+      dbg_clickhouse_num: counter(120),
+      dbg_dragonflyTokeni_read_time: trend(2, 5, 8, 20),
+      dbg_dragonflyTokeni_read_num: counter(240),
+      dbg_dragonflyTokeni_read_hits: counter(450),
+      dbg_dragonflyTokeni_read_misses: counter(150),
+      dbg_dragonflyTokeni_configured_count: counter(120),
+      dbg_dragonflyTokeni_down_count: counter(0),
+      dbg_dragonflyTokeni_readFrom_master_count: counter(120),
+      dbg_dragonflyTokeni_local_count: counter(40),
+      dbg_dragonflyTokeni_mongoFallback_count: counter(3),
+    },
+  };
+  const report = buildReport(cacheData, { ...ctx, schema: cacheSchema });
+
+  it('keeps hits, misses and counts per path and sorts count-only rows after timed ones', () => {
+    expect(report.components.map((r) => r.path)).toEqual([
+      'clickhouse',
+      'dragonflyTokeni.read',
+      'dragonflyTokeni.configured',
+      'dragonflyTokeni.readFrom.master',
+      'dragonflyTokeni.local',
+      'dragonflyTokeni.mongoFallback',
+      'dragonflyTokeni.down',
+    ]);
+    expect(report.components[1]).toMatchObject({ path: 'dragonflyTokeni.read', num: 240, hits: 450, misses: 150, count: null, time: { p95: 5 } });
+    expect(hitRate(report.components[1]!)).toBeCloseTo(0.75);
+    expect(report.components[0]).toMatchObject({ path: 'clickhouse', hits: null, misses: null, count: null });
+    expect(hitRate(report.components[0]!)).toBeNull();
+    expect(report.components[3]).toMatchObject({ path: 'dragonflyTokeni.readFrom.master', time: null, num: null, count: 120 });
+  });
+
+  it('renders the extra columns only when a cache profile is present', () => {
+    const text = renderReport(report, 15, false);
+    expect(text).toMatch(/component\s+min.*num\s+hits\s+misses\s+hit%\s+count\s+mem avg\s+mem peak/);
+    expect(text).toMatch(/dragonflyTokeni\.read\s+.*\s+240\s+450\s+150\s+75\.00%\s+-/);
+    expect(text).toMatch(/dragonflyTokeni\.readFrom\.master\s+(-\s+){7}-\s+-\s+-\s+-\s+120/);
+    expect(renderReport(buildReport(data, ctx), 15, false)).not.toContain('hit%');
   });
 });
