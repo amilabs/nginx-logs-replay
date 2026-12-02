@@ -8,3 +8,5 @@ debug-schema.json
 *.log
 !examples/*.log
 *.log.gz
+pools/
+out/

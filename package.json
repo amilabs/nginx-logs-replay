@@ -26,7 +26,9 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run test:e2e",
     "discover": "k6 run src/discover.ts",
-    "replay": "k6 run src/replay.ts"
+    "replay": "k6 run src/replay.ts",
+    "bench": "node src/bench-run.ts",
+    "bench:pool": "node src/pool-build.ts"
   },
   "devDependencies": {
     "@types/k6": "^2.2.0",

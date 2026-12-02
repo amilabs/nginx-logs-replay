@@ -12,6 +12,11 @@ Legacy v1 (axios) is tagged `legacy-v1` on `main`.
 ```
 src/replay.ts        k6 entry: load model, request loop, handleSummary
 src/discover.ts      k6 entry: probes the target, writes debug-schema.json
+src/bench-run.ts     Node entry of the stand bench: plan -> k6 -> result.json + summary.md
+src/bench.ts         k6 entry of the stand bench: executes plan.json, one request at a time
+src/pool-build.ts    Node entry: samples the size-stratified key pool from ClickHouse
+src/lib/bench/       PURE modules of the stand bench (catalog, plan, report, markdown, pool SQL)
+stands/              stand descriptions (URLs per service; secrets via ${ENV})
 src/lib/             PURE modules (no k6 imports) — unit tested with vitest
   config.ts          __ENV -> Config, validation (ConfigError lists all problems)
   nginx-parser.ts    log_format string -> regex, $time_local/$msec parsing

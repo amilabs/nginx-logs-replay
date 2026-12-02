@@ -1,0 +1,18 @@
+# Image of the stand bench: the Node runner plus the k6 binary it drives.
+# The replay image (Dockerfile) stays k6-only.
+FROM grafana/k6:2.2.0 AS k6
+
+FROM node:24-alpine
+COPY --from=k6 /usr/bin/k6 /usr/local/bin/k6
+WORKDIR /app
+COPY src ./src
+COPY stands ./stands
+# There is no repository inside the image: the commit is baked in for the report.
+ARG TOOL_COMMIT=unknown
+ENV TOOL_COMMIT=$TOOL_COMMIT \
+    K6_BIN=/usr/local/bin/k6 \
+    NO_COLOR=1
+# Working directory for pools and run output: mount it from the host.
+WORKDIR /work
+ENTRYPOINT ["node"]
+CMD ["/app/src/bench-run.ts"]

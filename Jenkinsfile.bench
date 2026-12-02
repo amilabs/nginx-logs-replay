@@ -1,0 +1,111 @@
+// Stand bench: one run of one stand (api + api2 + service.php), see docs/stand-bench.md.
+// Parameters are defined in the devops job DSL
+// (terraform/modules/jenkins/jobs/root/scripts/stand-bench.yaml):
+//   AGENT, STAND, KEYS, SLICE, ONLY, REFRESH_POOL, POOL_PER_STRATUM
+// The key pool is built from the stand's ClickHouse and cached on the agent per
+// chain, so two stands of one chain are measured on the same pool.
+pipeline {
+    agent { label "${params.AGENT ?: 'jen01'}" }
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 2, unit: 'HOURS')
+    }
+    environment {
+        IMAGE = "stand-bench:${env.BUILD_NUMBER}"
+        WORK = "${env.WORKSPACE}/work"
+        // Outside the workspace: survives cleanWs. One pool file per chain.
+        POOLS = "${env.WORKSPACE}/../../.stand-bench-pools"
+        CONTAINER = "stand-bench-${env.BUILD_NUMBER}"
+        POOL_MAX_AGE_DAYS = '7'
+    }
+    stages {
+        stage('Resolve') {
+            steps {
+                script {
+                    env.STAND = params.STAND ?: ''
+                    env.KEYS = params.KEYS ?: '10'
+                    // A new slice means keys the stand was not asked for: by default every build gets its own.
+                    env.SLICE = params.SLICE ?: env.BUILD_NUMBER
+                    env.ONLY = params.ONLY ?: ''
+                    env.POOL_PER_STRATUM = params.POOL_PER_STRATUM ?: '1000'
+                    if (!(env.STAND ==~ /[a-z0-9][a-z0-9-]*/)) error('STAND must be the name of a file in stands/ without .json')
+                    if (!fileExists("stands/${env.STAND}.json")) error("stands/${env.STAND}.json does not exist")
+                    if (!(env.KEYS ==~ /[0-9]+/) || !(env.SLICE ==~ /[0-9]+/) || !(env.POOL_PER_STRATUM ==~ /[0-9]+/)) {
+                        error('KEYS, SLICE and POOL_PER_STRATUM must be numbers')
+                    }
+                    // Plain sed instead of readJSON: no dependency on the Pipeline Utility Steps plugin.
+                    env.CHAIN = sh(returnStdout: true, script: 'sed -n \'s/.*"chain": *"\\([a-z0-9-]*\\)".*/\\1/p\' "stands/$STAND.json" | head -1').trim()
+                    if (!(env.CHAIN ==~ /[a-z0-9-]+/)) error("unexpected chain name in stands/${env.STAND}.json")
+                    echo "stand=${env.STAND} chain=${env.CHAIN} keys=${env.KEYS} slice=${env.SLICE} only=${env.ONLY}"
+                }
+            }
+        }
+        stage('Build image') {
+            steps {
+                sh 'docker build -f Dockerfile.bench --build-arg TOOL_COMMIT="$(git rev-parse --short HEAD)" -t "$IMAGE" .'
+            }
+        }
+        stage('Pool') {
+            steps {
+                sh 'rm -rf "$WORK" && mkdir -p "$WORK" "$POOLS"'
+                script {
+                    def pool = "${env.POOLS}/${env.CHAIN}.json"
+                    def stale = sh(returnStatus: true, script: "test -n \"\$(find '${pool}' -mtime -${env.POOL_MAX_AGE_DAYS} 2>/dev/null)\"") != 0
+                    if (params.REFRESH_POOL || stale) {
+                        echo "Building the ${env.CHAIN} pool (missing, older than ${env.POOL_MAX_AGE_DAYS} days, or REFRESH_POOL)"
+                        // Written next to the old pool and moved over it, so a failed build keeps the previous pool.
+                        sh '''
+                            docker run --rm --network=host --user "$(id -u):$(id -g)" -v "$POOLS:/pools" "$IMAGE" \
+                                /app/src/pool-build.ts --stand "/app/stands/$STAND.json" --out "/pools/$CHAIN.json.new" --per-stratum "$POOL_PER_STRATUM"
+                            mv "$POOLS/$CHAIN.json.new" "$POOLS/$CHAIN.json"
+                        '''
+                    } else {
+                        echo "Reusing the cached ${env.CHAIN} pool"
+                    }
+                }
+                sh 'cp "$POOLS/$CHAIN.json" "$WORK/pool.json"'
+            }
+        }
+        stage('Run') {
+            steps {
+                script {
+                    // Exit code of the runner: 0 ok, 1 the stand has failed cases, 2+ the tool itself failed.
+                    def code = sh(returnStatus: true, script: '''
+                        docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+                        docker run --rm --name "$CONTAINER" --network=host --user "$(id -u):$(id -g)" -v "$WORK:/work" \
+                            -e GENERATOR_HOST="$NODE_NAME" -e HOME=/tmp \
+                            "$IMAGE" /app/src/bench-run.ts --stand "/app/stands/$STAND.json" --pool /work/pool.json \
+                            --keys "$KEYS" --slice "$SLICE" --out /work/out ${ONLY:+--only "$ONLY"}
+                    ''')
+                    if (fileExists('work/out/summary.md')) {
+                        currentBuild.description = readFile('work/out/summary.md').readLines()[0].replaceFirst(/^# stand-bench /, '')
+                    }
+                    if (code == 1) unstable('The stand has failed cases: see the report')
+                    else if (code != 0) error("stand-bench exited with ${code}")
+                }
+            }
+        }
+    }
+    post {
+        always {
+            sh 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true'
+            archiveArtifacts artifacts: 'work/out/summary.md, work/out/result.json, work/out/report.html, work/out/plan.json', allowEmptyArchive: true
+            script {
+                if (fileExists('work/out/report.html')) {
+                    publishHTML([
+                        allowMissing: true,
+                        alwaysLinkToLastBuild: true,
+                        keepAll: true,
+                        reportDir: 'work/out',
+                        reportFiles: 'report.html',
+                        reportTitles: 'Stand bench',
+                        reportName: 'Stand bench report',
+                    ])
+                }
+            }
+            sh 'docker rmi "$IMAGE" >/dev/null 2>&1 || true'
+            cleanWs()
+        }
+    }
+}

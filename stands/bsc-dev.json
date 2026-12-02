@@ -1,0 +1,11 @@
+{
+  "name": "bsc-dev",
+  "chain": "bsc",
+  "pool": { "clickhouse": "http://cl32.amilabs.net:8123", "db": "bsc" },
+  "insecureSkipTLSVerify": true,
+  "services": {
+    "api": { "url": "https://bsc-api.amilabs.net", "apiKey": "freekey", "query": "debugId=bench", "calibration": "/getLastBlock" },
+    "api2": { "url": "https://bsc-api2.amilabs.net", "apiKey": "ethplorer.widget", "query": "debugId=bench", "calibration": "/getStatsData" },
+    "front": { "url": "https://bsc.amilabs.net", "query": "debugId=bench&noJokes=please", "calibration": "/service/service.php?notes=1" }
+  }
+}
