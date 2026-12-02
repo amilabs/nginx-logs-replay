@@ -92,11 +92,11 @@ describe('createParser', () => {
   it('parses a production line with HTTP/2 and a short offset', () => {
     const parser = createParser(DEFAULT_FORMAT);
     const entry = parser.parse(
-      '107.149.122.66 - - [08/Sep/2026:12:37:35 +300] "GET /getAddressHistory/0x248e4bbffac438dcbf65bfe920fda5ced401dc2c?apiKey=EK-rkL1s-9GCSWWA-hdhLb&type=transfer&limit=50 HTTP/2" 200 2866 "-" "python-requests/2.34.2"',
+      '203.0.113.1 - - [08/Sep/2026:12:37:35 +300] "GET /getAddressHistory/0x248e4bbffac438dcbf65bfe920fda5ced401dc2c?apiKey=EK-test0-0000000-00000&type=transfer&limit=50 HTTP/2" 200 2866 "-" "python-requests/2.34.2"',
     );
     expect(entry).toEqual({
       method: 'GET',
-      path: '/getAddressHistory/0x248e4bbffac438dcbf65bfe920fda5ced401dc2c?apiKey=EK-rkL1s-9GCSWWA-hdhLb&type=transfer&limit=50',
+      path: '/getAddressHistory/0x248e4bbffac438dcbf65bfe920fda5ced401dc2c?apiKey=EK-test0-0000000-00000&type=transfer&limit=50',
       status: 200,
       timestamp: Date.UTC(2026, 8, 8, 9, 37, 35),
       userAgent: 'python-requests/2.34.2',
