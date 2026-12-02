@@ -117,6 +117,16 @@ describe('buildResult', () => {
     expect(buildResult(plan(), cases, records, debug, meta).anomalies.map((a) => a.kind)).not.toContain('cache_not_working');
   });
 
+  it('judges the cache on the time above the calibration floor', () => {
+    const far = [req('calibration.api', '-', 'calibration', undefined, 36), req('calibration.api', '-', 'calibration', undefined, 36)];
+    const nearFloor = [...far, req('api.info', '1e1', 'cold', 0, 40), req('api.info', '1e1', 'repeat', 0, 37)];
+    expect(buildResult(plan(), cases, nearFloor, debug, meta).anomalies.map((a) => a.kind)).not.toContain('cache_not_working');
+    const served = [...far, req('api.info', '1e1', 'cold', 0, 90), req('api.info', '1e1', 'repeat', 0, 46)];
+    expect(buildResult(plan(), cases, served, debug, meta).anomalies.map((a) => a.kind)).not.toContain('cache_not_working');
+    const notServed = [...far, req('api.info', '1e1', 'cold', 0, 90), req('api.info', '1e1', 'repeat', 0, 85)];
+    expect(buildResult(plan(), cases, notServed, debug, meta).anomalies.map((a) => a.kind)).toContain('cache_not_working');
+  });
+
   it('flags a key that is far slower than its stratum', () => {
     const records = [...calibration, req('api.info', '1e1', 'cold', 0, 100), req('api.info', '1e1', 'cold', 1, 100), req('api.info', '1e1', 'cold', 1, 5000)];
     const out = buildResult(plan(), cases, records, [], meta);

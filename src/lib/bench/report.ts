@@ -219,6 +219,10 @@ export function buildResult(
 
   const caseResults: CaseResult[] = [];
   let requestsFailed = 0;
+  // What the path from the generator to a service costs with no work behind it.
+  const floorOf = (service: string): number =>
+    quantile(requests.filter((r) => r.pass === 'calibration' && r.ok && r.case === `calibration.${service}`).map((r) => r.ms), 0.5) ?? 0;
+
   for (const [caseId, strata] of grouped) {
     const def = defs.get(caseId);
     const service = def?.service ?? plan.items.find((item) => item.case === caseId)?.service ?? 'api';
@@ -277,7 +281,11 @@ export function buildResult(
           text: `${failedRecords.length} of ${records.length} requests failed: ${first?.why ?? ''}`,
         });
       }
-      if (def?.cached && coldLatency && repeatLatency && coldLatency.p50_ms >= CACHE_MIN_COLD_MS && repeatLatency.p50_ms > coldLatency.p50_ms * CACHE_MAX_RATIO) {
+      // Judged on the time above the network floor: a repeat can never be faster than the path itself.
+      const floor = floorOf(service);
+      const coldWork = coldLatency ? coldLatency.p50_ms - floor : 0;
+      const repeatWork = repeatLatency ? repeatLatency.p50_ms - floor : 0;
+      if (def?.cached && coldLatency && repeatLatency && coldWork >= CACHE_MIN_COLD_MS && repeatWork > coldWork * CACHE_MAX_RATIO) {
         anomalies.push({
           severity: 'warning',
           kind: 'cache_not_working',
