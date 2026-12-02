@@ -1,0 +1,10 @@
+{
+  "name": "eth2",
+  "chain": "eth",
+  "pool": { "clickhouse": "http://cl26.amilabs.net:8123", "db": "mainnet" },
+  "services": {
+    "api": { "url": "http://ds31.amilabs.net:3542", "apiKey": "autoTestAPIKey003", "query": "debugId=bench", "calibration": "/getLastBlock" },
+    "api2": { "url": "http://ds31.amilabs.net:3543", "apiKey": "ethplorer.widget", "query": "debugId=bench", "calibration": "/getStatsData" },
+    "front": { "url": "http://ds31.amilabs.net:4446", "query": "debugId=bench&noJokes=please", "calibration": "/service/service.php?notes=1" }
+  }
+}

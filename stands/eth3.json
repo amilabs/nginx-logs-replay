@@ -1,10 +1,10 @@
 {
-  "name": "eth-dev",
+  "name": "eth3",
   "chain": "eth",
   "pool": { "clickhouse": "http://cl26.amilabs.net:8123", "db": "mainnet" },
   "insecureSkipTLSVerify": true,
   "services": {
-    "api": { "url": "https://eth-api.amilabs.net", "apiKey": "freekey", "query": "debugId=bench", "calibration": "/getLastBlock" },
+    "api": { "url": "https://eth-api.amilabs.net", "apiKey": "autoTestAPIKey003", "query": "debugId=bench", "calibration": "/getLastBlock" },
     "api2": { "url": "https://eth-api2.amilabs.net", "apiKey": "ethplorer.widget", "query": "debugId=bench", "calibration": "/getStatsData" },
     "front": { "url": "https://eth.amilabs.net", "query": "debugId=bench&noJokes=please", "calibration": "/service/service.php?notes=1" }
   }

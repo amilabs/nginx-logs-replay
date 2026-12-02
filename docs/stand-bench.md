@@ -69,6 +69,27 @@ Exit code: 0 ok, 1 when the verdict is `failed`, 2 on a usage or tool error.
 `hosts` pins names to IPs so DNS is not part of the measurement.
 `pool` is where the keys of the chain are sampled from (`pool-build --stand`).
 
+Stands in `stands/`:
+
+| File | What it is | Entry points | ClickHouse behind it |
+|---|---|---|---|
+| `eth2` | production ethplorer.io, k8s pods on ds31 | direct ports of ds31: 3542 (api), 3543 (api2), 4446 (front) | cl25 |
+| `eth3` | the eth.amilabs.net stand | eth-api / eth-api2 / eth .amilabs.net | cl26 |
+| `bsc-dev` | the bsc.amilabs.net stand | bsc-api / bsc-api2 / bsc .amilabs.net | cl32 |
+
+## Two stands side by side (eth2 and eth3)
+
+The tool does not compare; it makes two runs comparable:
+
+- Both stand files name the same `pool` source, and the Jenkins job keeps one pool per chain,
+  so both runs draw from the same pool (same `pool_hash` in the report).
+- Run both with the same `SLICE`, `KEYS` and `AGENT`: the plan is then the same list of requests.
+- Use a slice neither stand was asked before; the first pass on a slice is the only cold one.
+- eth2 serves production: keys real users ask for are warm there, and `debugEnabled` is off,
+  so its report has latency only, no backend calls.
+- The entry points differ (direct HTTP port vs HTTPS ingress). The calibration line of each
+  report shows what the path alone costs.
+
 ## Jenkins
 
 Job `scripts/stand-bench` runs `Jenkinsfile.bench` (image `Dockerfile.bench`: Node runner + k6).
